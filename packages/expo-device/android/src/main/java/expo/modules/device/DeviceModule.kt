@@ -2,6 +2,7 @@ package expo.modules.device
 
 import android.app.ActivityManager
 import android.app.UiModeManager
+import android.content.ContentResolver
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
@@ -111,11 +112,7 @@ class DeviceModule : Module() {
   @JS
   @Constant
   val deviceName: String?
-    get() = if (Build.VERSION.SDK_INT <= 31) {
-      Settings.Secure.getString(androidContext.contentResolver, "bluetooth_name")
-    } else {
-      Settings.Global.getString(androidContext.contentResolver, Settings.Global.DEVICE_NAME)
-    }
+    get() = getDeviceName(androidContext.contentResolver)
 
   @JS
   suspend fun getDeviceTypeAsync(): DeviceType = withContext(Dispatchers.IO) {
@@ -214,6 +211,17 @@ class DeviceModule : Module() {
       } else {
         DeviceType.PHONE
       }
+    }
+
+    internal fun getDeviceName(contentResolver: ContentResolver): String? {
+      if (Build.VERSION.SDK_INT <= 31) {
+        try {
+          return Settings.Secure.getString(contentResolver, "bluetooth_name")
+        } catch (_: SecurityException) {
+          // Some Android 12 ROMs block this read for apps that target a newer version, like Android 13 does.
+        }
+      }
+      return Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)
     }
 
     private fun getDeviceTypeFromPhysicalSize(context: Context): DeviceType {
