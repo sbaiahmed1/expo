@@ -51,13 +51,13 @@ class RouterToolbarHostView: RouterViewWithLogger, LinkPreviewMenuUpdatable {
 
     // Defer actual update to next run loop iteration
     DispatchQueue.main.async { [weak self] in
-      guard let self = self else { return }
-      self.hasPendingToolbarUpdate = false
+      guard let self = self, self.hasPendingToolbarUpdate else { return }
       self.performToolbarUpdate()
     }
   }
 
   private func performToolbarUpdate() {
+    hasPendingToolbarUpdate = false
     if let controller = self.findViewController() {
       if #available(iOS 18.0, *) {
         let items = toolbarItemsArray.compactMap { identifier -> UIBarButtonItem? in
@@ -178,8 +178,8 @@ class RouterToolbarHostView: RouterViewWithLogger, LinkPreviewMenuUpdatable {
       }
       cachedController = nil // Clear cache when removed from window
     } else {
-      // View was added to window - update toolbar items
-      updateToolbarItems()
+      // UIKit adds the view to the window before it starts a push or pop. Items set later animate on their own.
+      performToolbarUpdate()
     }
   }
 
