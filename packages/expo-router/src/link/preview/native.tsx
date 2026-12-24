@@ -2,7 +2,13 @@
 
 import { requireNativeView, SharedRef } from 'expo';
 import { Fragment, type PropsWithChildren } from 'react';
-import { Platform, StyleSheet, type ViewProps, type ColorValue } from 'react-native';
+import {
+  Platform,
+  StyleSheet,
+  useWindowDimensions,
+  type ViewProps,
+  type ColorValue,
+} from 'react-native';
 
 import type { ToolbarAxisBehavior } from '../../toolbar/axisBehavior';
 import type { BasicTextStyle } from '../../utils/font';
@@ -113,10 +119,14 @@ const NativeLinkPreviewContentView: React.ComponentType<NativeLinkPreviewContent
     : null;
 
 export function NativeLinkPreviewContent(props: NativeLinkPreviewContentProps) {
+  const { width: windowWidth } = useWindowDimensions();
   if (!NativeLinkPreviewContentView) {
     return null;
   }
   const style = StyleSheet.flatten([
+    // Inside a row, Yoga does not limit the width of an absolute view. This limits the first layout,
+    // before the native view sets its size. A `width` here would override that size.
+    { maxWidth: windowWidth },
     props.style,
     {
       position: 'absolute',
