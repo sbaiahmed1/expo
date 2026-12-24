@@ -38,6 +38,10 @@ public final class ExpoRequestInterceptorProtocol: URLProtocol, URLSessionDataDe
     if ExpoNetworkReporter.isMarked(request) {
       return false
     }
+    // `URLSessionWebSocketTask` upgrades an HTTP request. A data task cannot take over that connection.
+    if request.value(forHTTPHeaderField: "Upgrade")?.caseInsensitiveCompare("websocket") == .orderedSame {
+      return false
+    }
     return URLProtocol.property(
       forKey: REQUEST_ID,
       in: request

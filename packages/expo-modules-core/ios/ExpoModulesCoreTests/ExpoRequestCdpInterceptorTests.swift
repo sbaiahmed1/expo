@@ -66,6 +66,18 @@ struct ExpoRequestCdpInterceptorTests {
   }
 
   @Test
+  func `skips WebSocket upgrade requests`() {
+    var request = URLRequest(url: URL(string: "http://example.com/socket")!)
+    #expect(ExpoRequestInterceptorProtocol.canInit(with: request))
+
+    request.setValue("h2c", forHTTPHeaderField: "Upgrade")
+    #expect(ExpoRequestInterceptorProtocol.canInit(with: request))
+
+    request.setValue("WebSocket", forHTTPHeaderField: "Upgrade")
+    #expect(!ExpoRequestInterceptorProtocol.canInit(with: request))
+  }
+
+  @Test
   func `skips requests reported by ExpoNetworkReporter`() {
     let request = NSMutableURLRequest(url: URL(string: "https://example.com/data")!)
     #expect(ExpoRequestInterceptorProtocol.canInit(with: request as URLRequest))
