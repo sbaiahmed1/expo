@@ -57,21 +57,28 @@ object ExpoRequestCdpInterceptor : ExpoNetworkInspectOkHttpInterceptorsDelegate 
   override fun didReceiveResponse(
     requestId: String,
     request: Request,
-    response: Response,
-    body: ResponseBody?
+    response: Response
   ) {
     val now = BigDecimal(System.currentTimeMillis() / 1000.0).setScale(3, RoundingMode.CEILING)
 
     val params = ResponseReceivedParams(now, requestId, response)
     dispatchEvent(Event("Network.responseReceived", params))
+  }
+
+  override fun didFinishLoading(
+    requestId: String,
+    response: Response,
+    body: ResponseBody?
+  ) {
+    val now = BigDecimal(System.currentTimeMillis() / 1000.0).setScale(3, RoundingMode.CEILING)
 
     if (body != null) {
-      val params2 = ExpoReceivedResponseBodyParams(requestId, body)
-      dispatchEvent(Event("Expo(Network.receivedResponseBody)", params2))
+      val params = ExpoReceivedResponseBodyParams(requestId, body)
+      dispatchEvent(Event("Expo(Network.receivedResponseBody)", params))
     }
 
-    val params3 = LoadingFinishedParams(now, requestId, response)
-    dispatchEvent(Event("Network.loadingFinished", params3))
+    val params2 = LoadingFinishedParams(now, requestId, response)
+    dispatchEvent(Event("Network.loadingFinished", params2))
   }
 
   //endregion ExpoNetworkInspectOkHttpInterceptorsDelegate implementations

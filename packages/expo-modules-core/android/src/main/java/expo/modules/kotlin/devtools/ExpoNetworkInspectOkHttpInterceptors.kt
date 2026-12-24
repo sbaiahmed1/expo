@@ -8,7 +8,11 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.Buffer
+import okio.BufferedSource
+import okio.ForwardingSource
 import okio.GzipSource
+import okio.Source
 import okio.buffer
 import java.io.IOException
 
@@ -39,12 +43,22 @@ class ExpoNetworkInspectOkHttpNetworkInterceptor : Interceptor {
           it.priorResponse = response
         }
       } else {
+        delegate.didReceiveResponse(requestId, request, response)
+
+        val responseBody = response.body
+        if (responseBody != null && responseBody.contentLength() < 0 && shouldParseBody(response)) {
+          // The body can be a stream that stays open, so it can't be read before the app gets the response.
+          return response.newBuilder()
+            .body(InspectedResponseBody(responseBody, requestId, response))
+            .build()
+        }
+
         val body = if (shouldParseBody(response)) {
           peekResponseBody(response)
         } else {
           null
         }
-        delegate.didReceiveResponse(requestId, request, response, body)
+        delegate.didFinishLoading(requestId, response, body)
         body?.close()
       }
     } catch (e: Exception) {
@@ -85,9 +99,82 @@ internal interface ExpoNetworkInspectOkHttpInterceptorsDelegate {
   fun didReceiveResponse(
     requestId: String,
     request: Request,
+    response: Response
+  )
+
+  fun didFinishLoading(
+    requestId: String,
     response: Response,
     body: ResponseBody?
   )
+}
+
+/**
+ * Collects a response body of unknown length while the app reads it. Reports the body to the delegate
+ * once it is exhausted or closed.
+ */
+private class InspectedResponseBody(
+  private val delegateBody: ResponseBody,
+  private val requestId: String,
+  private val response: Response
+) : ResponseBody() {
+  private val source = InspectedSource(delegateBody.source()).buffer()
+
+  override fun contentType() = delegateBody.contentType()
+
+  override fun contentLength() = delegateBody.contentLength()
+
+  override fun source() = source
+
+  private inner class InspectedSource(source: Source) : ForwardingSource(source) {
+    private var collected: Buffer? = Buffer()
+    private var finished = false
+
+    override fun read(sink: Buffer, byteCount: Long): Long {
+      val read = super.read(sink, byteCount)
+      if (read == -1L) {
+        finish()
+        return read
+      }
+      collected?.let {
+        if (it.size + read <= ExpoNetworkInspectOkHttpNetworkInterceptor.MAX_BODY_SIZE) {
+          sink.copyTo(it, sink.size - read, read)
+        } else {
+          collected = null
+        }
+      }
+      return read
+    }
+
+    override fun close() {
+      finish()
+      super.close()
+    }
+
+    private fun finish() {
+      if (finished) {
+        return
+      }
+      finished = true
+      reportBody(collected)
+      collected = null
+    }
+  }
+
+  private fun reportBody(collected: Buffer?) {
+    val body = try {
+      collected?.let { decodeBody(it, response) }
+    } catch (_: IOException) {
+      // The app closed a gzip stream before its end.
+      null
+    }
+    try {
+      delegate.didFinishLoading(requestId, response, body)
+      body?.close()
+    } catch (e: Exception) {
+      Log.e(TAG, "Failed to send network request CDP event", e)
+    }
+  }
 }
 
 /**
@@ -117,18 +204,26 @@ internal fun peekResponseBody(
     }
   } catch (_: IOException) {}
 
+  return decodeBody(peeked, response, byteCount)
+}
+
+private fun decodeBody(
+  encoded: BufferedSource,
+  response: Response,
+  byteCount: Long = ExpoNetworkInspectOkHttpNetworkInterceptor.MAX_BODY_SIZE
+): ResponseBody {
   val encoding = response.header("Content-Encoding")
   val source = when {
     encoding.equals("gzip", ignoreCase = true) ->
-      GzipSource(peeked).buffer().apply {
+      GzipSource(encoded).buffer().apply {
         request(byteCount)
       }
-    else -> peeked
+    else -> encoded
   }
 
-  val buffer = okio.Buffer()
+  val buffer = Buffer()
   buffer.write(source, minOf(byteCount, source.buffer.size))
-  return buffer.asResponseBody(body.contentType(), buffer.size)
+  return buffer.asResponseBody(response.body?.contentType(), buffer.size)
 }
 
 internal fun shouldParseBody(response: Response): Boolean {
